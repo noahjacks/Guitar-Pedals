@@ -73,6 +73,16 @@ private:
     int factorLog2() const { return fs > 100000 ? 0 : fs > 50000 ? 1 : 2; }
     float coef (double seconds) const { return (float) (1 - std::exp (-1.0 / (seconds * fs))); }
 
+    float read (float delay) const
+    {   // 4-point Hermite, so the drift bends pitch smoothly
+        const float pos = delay + 2.0f;
+        const int i = (int) pos; const float f = pos - (float) i;
+        auto at = [&] (int d) { return line[(size_t) ((write - d) & mask)]; };
+        const float a = at (i - 1), b = at (i), c = at (i + 1), d = at (i + 2);
+        const float c1 = 0.5f * (c - a), c2 = a - 2.5f * b + 2 * c - 0.5f * d, c3 = 0.5f * (d - a) + 1.5f * (b - c);
+        return ((c3 * f + c2) * f + c1) * f + b;
+    }
+
     double fs = 44100, hi = 176400;
     int block = 512, write = 0, mask = 0, hold = 0;
     float env = 0, gateGain = 0, tilt[2] {};
