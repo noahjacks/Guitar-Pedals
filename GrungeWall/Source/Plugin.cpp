@@ -109,5 +109,65 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WallProcessor)
 };
 
-juce::AudioProcessorEditor* WallProcessor::createEditor() { return new juce::GenericAudioProcessorEditor (*this); }
+class WallEditor final : public juce::AudioProcessorEditor
+{
+public:
+    explicit WallEditor (WallProcessor& p) : AudioProcessorEditor (p)
+    {
+        for (size_t i = 0; i < count; ++i)
+        {
+            auto& s = sliders[i];
+            s.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+            s.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 80, 20);
+            s.setColour (juce::Slider::rotarySliderFillColourId, i < 4 ? yellow : blue);
+            s.setColour (juce::Slider::rotarySliderOutlineColourId, juce::Colour (0xff3b4757));
+            s.setColour (juce::Slider::thumbColourId, cream);
+            s.setColour (juce::Slider::textBoxTextColourId, cream);
+            s.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+            s.setTitle (knobs[i].name);
+            addAndMakeVisible (s);
+            attach[i] = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (p.state, knobs[i].id, s);
+            s.setTextValueSuffix (knobs[i].unit);
+            s.setNumDecimalPlacesToDisplay (i == 9 ? 1 : 0);
+            labels[i].setText (knobs[i].name, juce::dontSendNotification);
+            labels[i].setJustificationType (juce::Justification::centred);
+            labels[i].setColour (juce::Label::textColourId, cream);
+            addAndMakeVisible (labels[i]);
+        }
+        pedal.addItemList ({ "DS-1 style", "Rat style" }, 1);
+        pedal.setTitle ("Pedal type");
+        pedal.setColour (juce::ComboBox::backgroundColourId, panel);
+        pedal.setColour (juce::ComboBox::textColourId, cream);
+        cab.setButtonText ("Speaker");
+        cab.setTooltip ("Turn off if your recording already went through an amp");
+        cab.setColour (juce::ToggleButton::textColourId, cream);
+        cab.setColour (juce::ToggleButton::tickColourId, yellow);
+        addAndMakeVisible (pedal); addAndMakeVisible (cab);
+        pedalAttach = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (p.state, "rat", pedal);
+        cabAttach = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.state, "cab", cab);
+        setSize (660, 400);
+    }
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (ink);
+        g.setColour (panel); g.fillRoundedRectangle (14, 56, 632, 160, 8);
+        g.setColour (cream); g.setFont (juce::FontOptions (22.0f, juce::Font::bold));
+        g.drawText ("Grunge Wall", 20, 14, 240, 30, juce::Justification::centredLeft);
+    }
+    void resized() override
+    {
+        pedal.setBounds (404, 16, 130, 28); cab.setBounds (548, 16, 100, 28);
+        auto place = [this] (size_t i, juce::Rectangle<int> r) { labels[i].setBounds (r.removeFromTop (22)); sliders[i].setBounds (r); };
+        for (int i = 0; i < 4; ++i) place ((size_t) i, { 20 + i * 155, 64, 155, 146 });
+        for (int i = 0; i < 6; ++i) place ((size_t) i + 4, { 14 + i * 105, 232, 105, 146 });
+    }
+private:
+    std::array<juce::Slider, count> sliders;
+    std::array<juce::Label, count> labels;
+    juce::ComboBox pedal; juce::ToggleButton cab; juce::TooltipWindow tips { this };
+    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, count> attach;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> pedalAttach;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> cabAttach;
+};
+juce::AudioProcessorEditor* WallProcessor::createEditor() { return new WallEditor (*this); }
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new WallProcessor(); }
