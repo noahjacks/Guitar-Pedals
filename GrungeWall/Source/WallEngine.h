@@ -63,6 +63,70 @@ public:
         bool rat = false, cab = true;
     };
 
+    void prepare (double sampleRate, int maxBlock)
+    {
+        fs = sampleRate;
+        over = std::make_unique<juce::dsp::Oversampling<float>> ((size_t) takes, factorLog2(),
+                   juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, true);
+        block = juce::jmax (1, maxBlock);
+        over->initProcessing ((size_t) block);
+        hi = fs * (double) (1 << factorLog2());
+        lanes.setSize (takes, block);
+
+        int len = 1;
+        while (len < (int) (0.08 * fs) + 8) len <<= 1;
+        line.assign ((size_t) len, 0.0f);
+        mask = len - 1;
+
+        static constexpr double cabLow[]  { 75, 85, 95, 80, 70, 90 };
+        static constexpr double cabBump[] { 115, 125, 140, 120, 105, 160 };
+        static constexpr double cabBite[] { 2600, 3100, 2300, 2900, 2000, 3400 };
+        static constexpr double cabTop[]  { 4800, 5300, 4600, 5600, 4200, 6500 };
+        for (int t = 0; t < takes; ++t)
+        {
+            auto& k = take[(size_t) t];
+            const int g = groupOf (t);
+            // Before the clipping: tighten the lows so chords stay clear, and push the mids.
+            const double tightHz[] { 150, 110, 60, 80 }, midHz[] { 750, 1000, 500, 800 }, midDb[] { 6, 7, 0, 0 };
+            k.preHp.highpass (hi, tightHz[g] * (t % 2 ? 1.12 : 1.0));
+            k.preMid.peak (hi, midHz[g] * (t % 2 ? 1.15 : 1.0), midDb[g], 0.7);
+            k.stageHp.highpass (hi, g == 2 ? 40 : 90);
+            k.stageLp.lowpass (hi, g == 2 ? 3200 : 7000);
+            const double postHz[] { 650, 900, 850, 400 }, postDb[] { -4, 2, -9, -2 };
+            k.post.peak (hi, postHz[g], postDb[g], 0.8);
+            k.dsScoop.peak (hi, 500, -9, 0.6);
+            k.dsTop.lowpass (hi, 7000);
+            k.ratMid.peak (hi, 800, 4, 0.7);
+            k.ratLp.lowpass (hi, 2600, 0.6);
+            k.cabHp.highpass (fs, cabLow[t], 0.9);
+            k.cabBump.peak (fs, cabBump[t], 3.5, 1.1);
+            k.cabBite.peak (fs, cabBite[t], 4.5, 1.2);
+            k.cabLp1.lowpass (fs, cabTop[t], 0.9);
+            k.cabLp2.lowpass (fs, cabTop[t] * 1.15, 0.7);
+            k.dc.highpass (fs, 25);
+        }
+        reset();
+    }
+
+    void reset()
+    {
+        std::fill (line.begin(), line.end(), 0.0f);
+        write = 0; env = 0; gateGain = 0; hold = 0;
+        random.setSeed (77);
+        if (over) over->reset();
+        for (int t = 0; t < takes; ++t)
+        {
+            auto& k = take[(size_t) t];
+            for (auto* f : { &k.dsScoop, &k.dsTop, &k.ratMid, &k.ratLp, &k.preHp, &k.preMid, &k.stageHp, &k.stageLp, &k.post, &k.cabHp, &k.cabBump, &k.cabBite, &k.cabLp1, &k.cabLp2, &k.dc }) f->clear();
+            k.from = k.to = random.nextFloat() * 2 - 1;
+            k.phase = random.nextFloat(); k.rate = 0;
+            k.level = 0; k.delay = -1;
+        }
+        for (auto& f : tilt) f = 0;
+    }
+
+    int getLatency() const { return over ? juce::roundToInt (over->getLatencyInSamples()) : 0; }
+
 private:
     struct Take
     {
