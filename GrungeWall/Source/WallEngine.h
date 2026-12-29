@@ -4,6 +4,16 @@
 #include <cmath>
 #include <vector>
 
+/*  One guitar in, a stack of six "takes" out:
+      0,1  Boogie   high-gain amp, two takes
+      2,3  Pedal    DS-1 or Rat style pedal into a Bassman-style amp, two takes
+      4    Fuzz     Super Grunge / Big Muff style, scooped mids
+      5    Clean    keeps the pick attack and chord notes clear
+
+    Copies of the same signal only get louder, not bigger. So each take is given its own wandering
+    delay (a player is never exactly on time, and the drift bends the pitch by a few cents), its
+    own drive, and its own speaker tone, all BEFORE the distortion, as with real separate takes.   */
+
 struct Biquad
 {
     float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
@@ -36,4 +46,39 @@ struct Biquad
         const double w = angle (fs, hz), c = std::cos (w), a = std::sin (w) / (2 * q), A = std::pow (10.0, db / 40);
         set (1 + a * A, -2 * c, 1 - a * A, 1 + a / A, -2 * c, 1 - a / A);
     }
+};
+
+class WallEngine
+{
+public:
+    static constexpr int takes = 6;
+    struct Settings
+    {
+        float drive = 0.5f;                              // 0..1
+        float tight = 0.6f;                              // 0..1, how close together the takes are played
+        float width = 1.0f;                              // 0..1
+        float tone = 0.0f;                               // -1 dark .. 1 bright
+        float gate = 0.3f;                               // 0..1
+        std::array<float, 4> group { 1, 1, 1, 0.5f };    // Boogie, Pedal, Fuzz, Clean
+        bool rat = false, cab = true;
+    };
+
+private:
+    struct Take
+    {
+        Biquad dsScoop, dsTop, ratMid, ratLp, preHp, preMid, stageHp, stageLp, post, cabHp, cabBump, cabBite, cabLp1, cabLp2, dc;
+        float from = 0, to = 0, phase = 0, rate = 0, delay = -1, level = 0;
+    };
+    static int groupOf (int t) { return t < 2 ? 0 : t < 4 ? 1 : t == 4 ? 2 : 3; }
+    int factorLog2() const { return fs > 100000 ? 0 : fs > 50000 ? 1 : 2; }
+    float coef (double seconds) const { return (float) (1 - std::exp (-1.0 / (seconds * fs))); }
+
+    double fs = 44100, hi = 176400;
+    int block = 512, write = 0, mask = 0, hold = 0;
+    float env = 0, gateGain = 0, tilt[2] {};
+    std::vector<float> line;
+    juce::AudioBuffer<float> lanes;
+    std::array<Take, takes> take;
+    std::unique_ptr<juce::dsp::Oversampling<float>> over;
+    juce::Random random { 77 };
 };
