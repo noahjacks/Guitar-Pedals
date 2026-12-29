@@ -42,4 +42,4 @@ Copies of one recording only get louder, not bigger. So each distorted take gets
 Delete `Grunge Wall.component` from `~/Library/Audio/Plug-Ins/Components`, and `~/Library/Caches/GrungeWallBuild`.
 
 ## Licence
-Built with JUCE 9.0.7, which is under AGPLv3 or the JUCE licence. Check those terms before sharing the plugin.
+Free to use, change and share under the [GNU AGPLv3](../LICENSE). Built with JUCE 9.0.7, used under the AGPLv3.
