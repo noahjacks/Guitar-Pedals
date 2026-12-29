@@ -182,6 +182,30 @@ public:
             for (int i = 0; i < m; ++i) d[i] = distort (k, g, d[i], dv, s.rat);
         }
         over->processSamplesDown (low);
+
+        const float side = juce::jlimit (0.0f, 1.0f, s.width);
+        static constexpr float pan[] { -1.0f, 1.0f, -0.65f, 0.65f, 0.0f, 0.0f };
+        static constexpr float trim[] { 0.50f, 0.50f, 0.42f, 0.42f, 0.55f, 0.9f };
+        const float tiltCoef = 1 - std::exp (-juce::MathConstants<float>::twoPi * 900.0f / (float) fs);
+        const float lowGain = juce::Decibels::decibelsToGain (-5.0f * s.tone), highGain = juce::Decibels::decibelsToGain (5.0f * s.tone);
+        for (int i = 0; i < n; ++i)
+        {
+            float l = 0, r = 0;
+            for (int t = 0; t < takes; ++t)
+            {
+                auto& k = take[(size_t) t];
+                float v = k.dc (lanes.getSample (t, i));
+                if (s.cab) v = k.cabLp2 (k.cabLp1 (k.cabBite (k.cabBump (k.cabHp (v)))));
+                const float angle = (pan[t] * side + 1) * juce::MathConstants<float>::pi * 0.25f;
+                k.level += glide * (s.group[(size_t) groupOf (t)] * trim[t] - k.level);
+                l += v * k.level * std::cos (angle);
+                r += v * k.level * std::sin (angle);
+            }
+            tilt[0] += tiltCoef * (l - tilt[0]);
+            tilt[1] += tiltCoef * (r - tilt[1]);
+            outL[i] = ceiling (tilt[0] * lowGain + (l - tilt[0]) * highGain);
+            outR[i] = ceiling (tilt[1] * lowGain + (r - tilt[1]) * highGain);
+        }
     }
 
 private:
