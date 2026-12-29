@@ -73,6 +73,12 @@ private:
     int factorLog2() const { return fs > 100000 ? 0 : fs > 50000 ? 1 : 2; }
     float coef (double seconds) const { return (float) (1 - std::exp (-1.0 / (seconds * fs))); }
 
+    // Stays transparent below about -3 dBFS and never exceeds 0 dBFS.
+    static float ceiling (float x)
+    {
+        const float a = std::abs (x), k = 0.7f;
+        return a <= k ? x : std::copysign (k + (1 - k) * std::tanh ((a - k) / (1 - k)), x);
+    }
     static float asym (float x) { return x >= 0 ? std::tanh (x) : std::tanh (x * 0.8f) / 0.8f * 0.9f; }
 
     float distort (Take& k, int g, float x, float drive, bool rat)
