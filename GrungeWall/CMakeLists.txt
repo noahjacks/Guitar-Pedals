@@ -30,3 +30,11 @@ target_sources(GrungeWall PRIVATE Source/Plugin.cpp)
 target_compile_definitions(GrungeWall PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
 target_link_libraries(GrungeWall PRIVATE juce::juce_audio_utils juce::juce_dsp
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags)
+
+option(WALL_TESTS "Build the test program" OFF)
+if(WALL_TESTS)
+    juce_add_console_app(WallTests)
+    target_sources(WallTests PRIVATE Tests/Tests.cpp)
+    target_compile_definitions(WallTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_link_libraries(WallTests PRIVATE GrungeWall juce::juce_audio_utils juce::juce_dsp)
+endif()
