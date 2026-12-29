@@ -127,6 +127,49 @@ public:
 
     int getLatency() const { return over ? juce::roundToInt (over->getLatencyInSamples()) : 0; }
 
+    // in: mono, outL/outR: stereo. May alias. n <= maxBlock.
+    void process (const float* in, float* outL, float* outR, int n, const Settings& s)
+    {
+        jassert (n <= block);
+        const float attack = coef (0.0005), release = coef (0.06), open = coef (0.001), close = coef (0.05), glide = coef (0.03);
+        // The gate watches the clean guitar, so it closes on hum but not on a ringing distorted chord.
+        const float threshold = s.gate <= 0.001f ? 0.0f : juce::Decibels::decibelsToGain (-70.0f + 50.0f * s.gate);
+        const float spread = 0.0015f + 0.0165f * (1 - s.tight);  // seconds of average offset
+        const float wander = 0.0006f + 0.0040f * (1 - s.tight);  // seconds of drift
+
+        for (int i = 0; i < n; ++i)
+        {
+            float x = std::isfinite (in[i]) ? juce::jlimit (-8.0f, 8.0f, in[i]) : 0.0f;
+            const float a = std::abs (x);
+            env += (a > env ? attack : release) * (a - env);
+            if (env > threshold) hold = (int) (0.04 * fs);
+            else if (env < threshold * 0.6f && hold > 0) --hold;
+            const float goal = (threshold <= 0 || hold > 0) ? 1.0f : 0.0f;
+            gateGain += (goal > gateGain ? open : close) * (goal - gateGain);
+            line[(size_t) write] = x * gateGain;
+
+            for (int t = 0; t < takes; ++t)
+            {
+                auto& k = take[(size_t) t];
+                k.phase += k.rate;
+                if (k.rate <= 0 || k.phase >= 1)
+                {
+                    k.phase = k.rate <= 0 ? k.phase : 0;
+                    k.from = k.to; k.to = random.nextFloat() * 2 - 1;
+                    k.rate = (float) (1.0 / (fs * (0.5 + 0.7 * random.nextFloat())));
+                }
+                const float u = k.phase * k.phase * (3 - 2 * k.phase);
+                static constexpr float offset[] { 0.15f, 1.0f, 0.62f, 0.0f, 0.38f, 0.0f };
+                const bool still = t == 5; // the clean layer stays exactly on time
+                const float want = still ? 0.0f : (float) fs * (spread * offset[t] + wander * 0.5f * (1 + k.from + u * (k.to - k.from)));
+                if (k.delay < 0) k.delay = want;
+                k.delay += glide * 0.2f * (want - k.delay);
+                lanes.setSample (t, i, read (k.delay));
+            }
+            write = (write + 1) & mask;
+        }
+    }
+
 private:
     struct Take
     {
