@@ -73,6 +73,36 @@ private:
     int factorLog2() const { return fs > 100000 ? 0 : fs > 50000 ? 1 : 2; }
     float coef (double seconds) const { return (float) (1 - std::exp (-1.0 / (seconds * fs))); }
 
+    static float asym (float x) { return x >= 0 ? std::tanh (x) : std::tanh (x * 0.8f) / 0.8f * 0.9f; }
+
+    float distort (Take& k, int g, float x, float drive, bool rat)
+    {
+        const float gain = std::pow (10.0f, drive * 1.6f); // up to 32 dB on top of each circuit's own gain
+        x = k.preMid (k.preHp (x));
+        switch (g)
+        {
+            case 0: // cascaded tube stages: soft, slightly lopsided, thick
+                x = asym (x * 6.0f * gain);
+                x = asym (k.stageHp (k.stageLp (x)) * 3.5f);
+                return 0.8f * k.post (std::tanh (x * 1.6f));
+            case 1:
+            {   // pedal into a barely driven amp. DS-1: hard symmetric diodes. Rat: slower, rounder knee, more gain.
+                x *= (rat ? 14.0f : 8.0f) * gain;
+                x = rat ? x / std::pow (1 + std::pow (std::abs (x), 2.5f), 0.4f) : juce::jlimit (-1.0f, 1.0f, x);
+                // The DS-1's tone control scoops the mids; the Rat's rolls off the top and keeps them.
+                x = k.stageHp (x);
+                x = rat ? 1.1f * k.ratLp (k.ratMid (x)) : 1.4f * k.dsTop (k.dsScoop (x));
+                return 0.75f * k.post (asym (x * 1.4f));
+            }
+            case 2: // two soft-clipping stages with filtering between, then the scooped tone control
+                x = std::tanh (x * 12.0f * gain);
+                x = std::tanh (k.stageLp (k.stageHp (x)) * 5.0f);
+                return 0.9f * k.post (x);
+            default:
+                return k.post (std::tanh (x * 1.2f));
+        }
+    }
+
     float read (float delay) const
     {   // 4-point Hermite, so the drift bends pitch smoothly
         const float pos = delay + 2.0f;
