@@ -168,6 +168,20 @@ public:
             }
             write = (write + 1) & mask;
         }
+
+        juce::dsp::AudioBlock<float> low (lanes.getArrayOfWritePointers(), (size_t) takes, (size_t) n);
+        auto high = over->processSamplesUp (low);
+        const int m = (int) high.getNumSamples();
+        for (int t = 0; t < takes; ++t)
+        {
+            auto& k = take[(size_t) t];
+            auto* d = high.getChannelPointer ((size_t) t);
+            const int g = groupOf (t);
+            if (s.group[(size_t) g] <= 0.0001f && k.level < 0.0001f) { juce::FloatVectorOperations::clear (d, m); continue; }
+            const float dv = s.drive * (t % 2 ? 0.94f : 1.0f);
+            for (int i = 0; i < m; ++i) d[i] = distort (k, g, d[i], dv, s.rat);
+        }
+        over->processSamplesDown (low);
     }
 
 private:
